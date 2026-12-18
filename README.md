@@ -98,6 +98,28 @@ is loaded from. Per-note colours and the appearance setting live in each
 browser's extension storage, so they don't carry over from Zen; the notes, their
 images and your sharing setup (kept in the helper's `config.json`) do.
 
+### Notes in Cra's Library (optional)
+
+Cra's Library is part of the app itself, so a Notes page there (next to
+Easels, with search, newest first, grouped by day) needs a Cra built with
+`cra-patch/notes-library.patch`. Clicking a note opens it in its tab, or in a new
+tab; right-click for Show in Finder, Open in Default App and Copy as Markdown.
+The page reads the notes folder directly and updates when files change.
+
+You need Xcode 16 or newer (from the App Store, opened once) and about 1 GB free.
+
+```bash
+cra-patch/build.sh          # builds the version of Cra you have installed
+```
+
+This makes `~/Applications/Cra with Notes.app` and leaves the Cra in
+/Applications alone, so you can switch back any time. Quit Cra and open
+"Cra with Notes": it uses the same spaces, tabs, sign-ins and extensions. It is
+signed on your Mac rather than by Cra's developer, so macOS may ask once whether
+it can use "Cra Safe Storage" in your keychain (choose Always Allow), and it
+doesn't update itself. When Cra has an update, let the original Cra install it,
+then run `cra-patch/build.sh` again.
+
 ## Notes in Zen's Library (optional)
 
 `zen-mod/` adds a **Notes** tab to Zen's Library (the panel with Downloads,

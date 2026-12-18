@@ -1,0 +1,524 @@
+diff --git a/Packages/CraCore/Sources/CraCore/LibraryPage.swift b/Packages/CraCore/Sources/CraCore/LibraryPage.swift
+index 03b04db..f289ad8 100644
+--- a/Packages/CraCore/Sources/CraCore/LibraryPage.swift
++++ b/Packages/CraCore/Sources/CraCore/LibraryPage.swift
+@@ -2,7 +2,7 @@ import Foundation
+ 
+ /// The Library's pages Cra has, in the order of Arc's rail (which also lists Easels and Boosts).
+ public enum LibraryPage: String, CaseIterable, Sendable {
+-    case media, downloads, easels, spaces, boosts, archive
++    case media, downloads, easels, notes, spaces, boosts, archive
+ 
+     /// The page the Library comes back on after it was left on this one: Arc 1.177 swipes back into Media after
+     /// Boosts (14 Dec 2026, Victor's Arc), and into any other page it was left on.
+@@ -13,6 +13,7 @@ public enum LibraryPage: String, CaseIterable, Sendable {
+         case .media: "Media"
+         case .downloads: "Downloads"
+         case .easels: "Easels"
++        case .notes: "Notes"
+         case .spaces: "Spaces"
+         case .boosts: "Boosts"
+         case .archive: "Archived Tabs"
+@@ -23,6 +24,7 @@ public enum LibraryPage: String, CaseIterable, Sendable {
+         case .media: "photo.on.rectangle"
+         case .downloads: "arrow.down.circle"
+         case .easels: "pencil.and.scribble"
++        case .notes: "note.text"
+         case .spaces: "square.on.square"
+         case .boosts: "paintbrush.pointed"
+         case .archive: "archivebox"
+@@ -34,6 +36,7 @@ public enum LibraryPage: String, CaseIterable, Sendable {
+         case .media: .media
+         case .downloads: .downloads
+         case .easels: .easels
++        case .notes: .notes
+         case .spaces: .spaces
+         case .boosts: .boosts
+         case .archive: .archive
+@@ -44,6 +47,7 @@ public enum LibraryPage: String, CaseIterable, Sendable {
+         case .media: "Search Media…"
+         case .downloads: "Search Downloads…"
+         case .easels: "Search Easels…"
++        case .notes: "Search Notes…"
+         case .boosts: "Search Boosts…"
+         default: "Search Archive…"
+         }
+diff --git a/Packages/CraCore/Sources/CraCore/LibraryRailIcons.swift b/Packages/CraCore/Sources/CraCore/LibraryRailIcons.swift
+index 5ef1e23..2b94be6 100644
+--- a/Packages/CraCore/Sources/CraCore/LibraryRailIcons.swift
++++ b/Packages/CraCore/Sources/CraCore/LibraryRailIcons.swift
+@@ -20,7 +20,7 @@ import Foundation
+ ///
+ /// Points are in a 36 pt box, y down. Angles are degrees clockwise.
+ public enum LibraryRailIcon: String, CaseIterable, Sendable {
+-    case media, downloads, easels, spaces, boosts, archive
++    case media, downloads, easels, notes, spaces, boosts, archive
+ 
+     /// The last frame of the animation that plays when the page is picked.
+     public var selectionEnd: Double { self == .boosts ? 45 : 35 }
+@@ -307,6 +307,7 @@ public enum LibraryRailIcons {
+         case .media: media
+         case .downloads: downloads
+         case .easels: easels
++        case .notes: notes
+         case .spaces: spaces
+         case .boosts: boosts
+         case .archive: archive
+@@ -475,6 +476,25 @@ public enum LibraryRailIcons {
+     /// A box with a lid and a slot. The wind-up presses the lid down and the slot bends into a smile;
+     /// then the lid flies up and tips, the box jumps after it showing its rim, and they come back
+     /// together.
++    /// Zen Notes' page: a sheet with three lines of writing. The wind-up tips the sheet back and
++    /// presses it down; then it springs up, leans the other way and settles, and its lines slide
++    /// along with a small lag, as if just written.
++    static let notes: [Part] = {
++        let sheet = CGRect(x: 9.6, y: 7.6, width: 16.8, height: 20.8)
++        let lines = CGMutablePath()
++        for (y, end) in [(13.4, 22.6), (17.6, 22.6), (21.8, 18.8)] as [(CGFloat, CGFloat)] {
++            lines.move(to: CGPoint(x: 13.4, y: y))
++            lines.addLine(to: CGPoint(x: end, y: y))
++        }
++        return [
++            Part(silhouette: rounded(sheet, 3), strokes: rounded(sheet, 3), pivot: CGPoint(x: sheet.midX, y: sheet.maxY),
++                 rotation: Track(keys: [key(1, 0, (0.4, 0), (0.6, 1)), key(11, -7), key(22, 5, (0.4, 0), (0.5, 1)), key(30, -1.5), key(35, 0)]),
++                 dy: Track(keys: [key(1, 0), key(11, 1.2), key(20, -2.2), key(29, 0.3), key(35, 0)])),
++            Part(strokes: lines, strokeWidth: 1.55, parent: 0,
++                 dx: Track(keys: [key(1, 0), key(11, -0.6), key(21, 1), key(30, -0.3), key(35, 0)])),
++        ]
++    }()
++
+     static let archive: [Part] = {
+         let lid = CGRect(x: 8.625, y: 10.2, width: 18.75, height: 3.8)
+         let body = CGMutablePath()
+diff --git a/Packages/CraCore/Sources/CraCore/ZenNotes.swift b/Packages/CraCore/Sources/CraCore/ZenNotes.swift
+new file mode 100644
+index 0000000..4f543bc
+--- /dev/null
++++ b/Packages/CraCore/Sources/CraCore/ZenNotes.swift
+@@ -0,0 +1,121 @@
++import Foundation
++
++/// Library ▸ Notes: the notes the Zen Notes extension keeps as Markdown files in a folder on disk
++/// (github.com/rudrachavda/zen-notes). Its helper names the folder in ZenNotes/config.json; each file's
++/// name is its title, and its `zen-id` frontmatter value (or "path:<relative path>" for a file the
++/// extension never saved) is the id its note page opens it by.
++public enum ZenNotes {
++    /// The extension's ID, fixed by the key in its Chromium manifest.
++    public static let extensionID = "icjhpjcidganfgafdlnnmapeapgnaoml"
++    static let idKey = "zen-id"
++    static let attachments = "attachments"
++
++    public struct Note: Equatable, Sendable, Identifiable {
++        public var id: String
++        public var title: String
++        /// The folder inside the notes folder, "" at its top.
++        public var folder: String
++        public var preview: String
++        public var edited: Date
++        public var path: String
++
++        public init(id: String, title: String, folder: String, preview: String, edited: Date, path: String) {
++            self.id = id
++            self.title = title
++            self.folder = folder
++            self.preview = preview
++            self.edited = edited
++            self.path = path
++        }
++    }
++
++    /// The helper's config file, under the user's Application Support.
++    public static func configPath(home: String) -> String {
++        (home as NSString).appendingPathComponent("Library/Application Support/ZenNotes/config.json")
++    }
++
++    /// The notes folder: config.json's "folder" (a leading ~ is the home folder), else ~/Zen Notes.
++    public static func folder(config: Data?, home: String) -> String {
++        let fallback = (home as NSString).appendingPathComponent("Zen Notes")
++        guard let config, let object = try? JSONSerialization.jsonObject(with: config) as? [String: Any],
++              let folder = object["folder"] as? String, !folder.trimmingCharacters(in: .whitespaces).isEmpty else { return fallback }
++        if folder == "~" { return home }
++        if folder.hasPrefix("~/") { return (home as NSString).appendingPathComponent(String(folder.dropFirst(2))) }
++        return folder
++    }
++
++    /// Whether the walk goes into a folder: hidden ones and attachments/ stay out, as the helper's.
++    public static func walks(into name: String) -> Bool { !name.hasPrefix(".") && name != attachments }
++
++    /// Whether a file is a note.
++    public static func isNote(_ name: String) -> Bool { name.hasSuffix(".md") && !name.hasPrefix(".") }
++
++    /// The note a file holds. `relativePath` is from the notes folder, with "/" between its parts.
++    public static func note(text: String, relativePath: String, path: String, edited: Date) -> Note {
++        let (front, body) = splitFrontmatter(text)
++        let id = value(front, idKey) ?? "path:" + relativePath
++        let name = (relativePath as NSString).lastPathComponent
++        let folder = (relativePath as NSString).deletingLastPathComponent
++        return Note(id: id, title: String(name.dropLast(3)), folder: folder, preview: preview(body), edited: edited, path: path)
++    }
++
++    /// The notes to show for a search, newest edit first. The search matches the title and the text.
++    public static func shown(_ notes: [Note], query: String) -> [Note] {
++        let needle = query.trimmingCharacters(in: .whitespaces).lowercased()
++        let hits = needle.isEmpty ? notes : notes.filter { $0.title.lowercased().contains(needle) || $0.preview.lowercased().contains(needle) }
++        return hits.sorted { $0.edited != $1.edited ? $0.edited > $1.edited : $0.title.localizedStandardCompare($1.title) == .orderedAscending }
++    }
++
++    /// The extension's page for a note.
++    public static func url(for id: String) -> String {
++        var allowed = CharacterSet.alphanumerics
++        allowed.insert(charactersIn: "-_.~")
++        let encoded = id.addingPercentEncoding(withAllowedCharacters: allowed) ?? id
++        return "chrome-extension://\(extensionID)/note.html?id=\(encoded)"
++    }
++
++    /// The note a tab's address shows, if it is one of the extension's note pages.
++    public static func noteID(inURL url: String) -> String? {
++        guard let parts = URLComponents(string: url), parts.scheme == "chrome-extension", parts.host == extensionID,
++              parts.path == "/note.html" else { return nil }
++        return parts.queryItems?.first { $0.name == "id" }?.value
++    }
++
++    // MARK: Markdown
++
++    static func splitFrontmatter(_ text: String) -> (lines: [String], body: String) {
++        let normalized = text.replacingOccurrences(of: "\r\n", with: "\n")
++        guard normalized.hasPrefix("---\n") else { return ([], normalized) }
++        let rest = normalized.dropFirst(4)
++        guard let end = rest.range(of: "\n---\n") ?? (rest.hasSuffix("\n---") ? rest.range(of: "\n---", options: .backwards) : nil)
++        else { return ([], normalized) }
++        let lines = rest[rest.startIndex..<end.lowerBound].split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
++        return (lines, String(rest[end.upperBound...]))
++    }
++
++    static func value(_ lines: [String], _ key: String) -> String? {
++        for line in lines {
++            guard let colon = line.firstIndex(of: ":"), line[..<colon].trimmingCharacters(in: .whitespaces) == key else { continue }
++            let v = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces).trimmingCharacters(in: CharacterSet(charactersIn: "'\""))
++            return v.isEmpty ? nil : v
++        }
++        return nil
++    }
++
++    /// Plain text from the start of a note, as the helper's: pictures, link targets, tags and Markdown marks taken out.
++    static func preview(_ body: String, limit: Int = 200) -> String {
++        var text = body
++        let rules: [(String, String)] = [
++            (#"!\[[^\]]*\]\([^)]*\)"#, ""),
++            (#"\[([^\]]*)\]\([^)]*\)"#, "$1"),
++            (#"<[^>]+>"#, ""),
++            (#"(?m)^\s{0,3}(#{1,6}\s+|[-*+]\s+(\[[ xX]\]\s+)?|\d+\.\s+|>\s?)"#, ""),
++            (#"[*_`~]"#, ""),
++        ]
++        for (pattern, template) in rules {
++            text = text.replacingOccurrences(of: pattern, with: template, options: .regularExpression)
++        }
++        let words = text.split(whereSeparator: { $0.isWhitespace || $0.isNewline }).joined(separator: " ")
++        return String(words.prefix(limit))
++    }
++}
+diff --git a/Packages/CraCore/Tests/CraCoreTests/ZenNotesTests.swift b/Packages/CraCore/Tests/CraCoreTests/ZenNotesTests.swift
+new file mode 100644
+index 0000000..b61da1a
+--- /dev/null
++++ b/Packages/CraCore/Tests/CraCoreTests/ZenNotesTests.swift
+@@ -0,0 +1,74 @@
++import CraCore
++import Foundation
++import Testing
++
++/// Library ▸ Notes reads the Zen Notes extension's Markdown files as its helper does.
++struct ZenNotesTests {
++    let home = "/Users/someone"
++
++    @Test func theFolderComesFromTheHelpersConfig() {
++        #expect(ZenNotes.configPath(home: home) == "/Users/someone/Library/Application Support/ZenNotes/config.json")
++        #expect(ZenNotes.folder(config: nil, home: home) == "/Users/someone/Zen Notes")
++        #expect(ZenNotes.folder(config: Data("{}".utf8), home: home) == "/Users/someone/Zen Notes")
++        #expect(ZenNotes.folder(config: Data("not json".utf8), home: home) == "/Users/someone/Zen Notes")
++        #expect(ZenNotes.folder(config: Data(#"{"folder": "/Volumes/Notes"}"#.utf8), home: home) == "/Volumes/Notes")
++        #expect(ZenNotes.folder(config: Data(#"{"folder": "~/Notes/Zen"}"#.utf8), home: home) == "/Users/someone/Notes/Zen")
++    }
++
++    @Test func aNoteIsItsFileNameItsIdAndTheStartOfItsText() {
++        let text = "---\nzen-id: 637944bc1137\ncreated: 2026-10-30T04:46:09\n---\n# Groceries\n\n- [ ] **Milk** and [eggs](https://example.com)\n![pic](attachments/a.png)\n"
++        let note = ZenNotes.note(text: text, relativePath: "Home/Shopping.md", path: "/n/Home/Shopping.md", edited: Date(timeIntervalSince1970: 5))
++        #expect(note.id == "637944bc1137")
++        #expect(note.title == "Shopping")
++        #expect(note.folder == "Home")
++        #expect(note.preview == "Groceries Milk and eggs")
++        #expect(note.path == "/n/Home/Shopping.md")
++    }
++
++    @Test func aFileTheExtensionNeverSavedIsOpenedByItsPath() {
++        let note = ZenNotes.note(text: "Written in Obsidian", relativePath: "Idea.md", path: "/n/Idea.md", edited: .distantPast)
++        #expect(note.id == "path:Idea.md")
++        #expect(note.folder == "")
++        #expect(note.preview == "Written in Obsidian")
++        // Frontmatter without an id, with Windows line ends.
++        let other = ZenNotes.note(text: "---\r\ntags: x\r\n---\r\nBody", relativePath: "a/B.md", path: "/n/a/B.md", edited: .distantPast)
++        #expect(other.id == "path:a/B.md")
++        #expect(other.preview == "Body")
++    }
++
++    @Test func hiddenFilesAndAttachmentsStayOut() {
++        #expect(ZenNotes.isNote("Note.md"))
++        #expect(!ZenNotes.isNote(".Note.md"))
++        #expect(!ZenNotes.isNote("picture.png"))
++        #expect(ZenNotes.walks(into: "Work"))
++        #expect(!ZenNotes.walks(into: "attachments"))
++        #expect(!ZenNotes.walks(into: ".obsidian"))
++    }
++
++    @Test func newestEditFirstAndTheSearchReadsTitleAndText() {
++        func n(_ title: String, _ preview: String, _ t: Double) -> ZenNotes.Note {
++            ZenNotes.Note(id: title, title: title, folder: "", preview: preview, edited: Date(timeIntervalSince1970: t), path: "/n/\(title).md")
++        }
++        let notes = [n("Old", "plans for spring", 1), n("New", "", 3), n("Middle", "", 2)]
++        #expect(ZenNotes.shown(notes, query: "").map(\.title) == ["New", "Middle", "Old"])
++        #expect(ZenNotes.shown(notes, query: " SPRING ").map(\.title) == ["Old"])
++        #expect(ZenNotes.shown(notes, query: "mid").map(\.title) == ["Middle"])
++    }
++
++    @Test func aNoteOpensOnTheExtensionsPageAndItsTabIsFoundAgain() {
++        let url = ZenNotes.url(for: "path:Work/Plan & ideas.md")
++        #expect(url == "chrome-extension://icjhpjcidganfgafdlnnmapeapgnaoml/note.html?id=path%3AWork%2FPlan%20%26%20ideas.md")
++        #expect(ZenNotes.noteID(inURL: url) == "path:Work/Plan & ideas.md")
++        #expect(ZenNotes.noteID(inURL: ZenNotes.url(for: "637944bc1137")) == "637944bc1137")
++        #expect(ZenNotes.noteID(inURL: "chrome-extension://icjhpjcidganfgafdlnnmapeapgnaoml/library.html") == nil)
++        #expect(ZenNotes.noteID(inURL: "chrome-extension://otherextension/note.html?id=1") == nil)
++        #expect(ZenNotes.noteID(inURL: "https://example.com/note.html?id=1") == nil)
++    }
++
++    @Test func notesHaveTheirOwnLibraryPageOutsideIncognito() {
++        #expect(LibraryPage.notes.title == "Notes")
++        #expect(LibraryPage.offered(incognito: false).contains(.notes))
++        #expect(!LibraryPage.offered(incognito: true).contains(.notes))
++        #expect(LibraryPage.shown(.notes, incognito: true) == .downloads)
++    }
++}
+diff --git a/Sources/Cra/Services/ZenNotesLibrary.swift b/Sources/Cra/Services/ZenNotesLibrary.swift
+new file mode 100644
+index 0000000..00205b4
+--- /dev/null
++++ b/Sources/Cra/Services/ZenNotesLibrary.swift
+@@ -0,0 +1,93 @@
++import Foundation
++import Observation
++
++/// Library ▸ Notes: the Zen Notes extension's Markdown files (ZenNotes), read off the main thread and
++/// read again when the notes folder changes or the page shows.
++@MainActor
++@Observable
++final class ZenNotesLibrary {
++    static let shared = ZenNotesLibrary()
++
++    /// Every note in the folder, as last read.
++    private(set) var notes: [ZenNotes.Note] = []
++    /// The folder last read.
++    private(set) var folder = ""
++
++    @ObservationIgnored private var scanning = false
++    @ObservationIgnored private var again = false
++    @ObservationIgnored private var watcher: DispatchSourceFileSystemObject?
++    @ObservationIgnored private var watched = ""
++
++    private init() {}
++
++    /// Reads the folder again; a read asked for while one runs follows it.
++    func rescan() {
++        guard !scanning else { again = true; return }
++        scanning = true
++        let home = NSHomeDirectory()
++        DispatchQueue.global(qos: .utility).async {
++            let (folder, found) = Self.scan(home: home)
++            DispatchQueue.main.async {
++                MainActor.assumeIsolated {
++                    let library = ZenNotesLibrary.shared
++                    library.scanning = false
++                    if library.folder != folder { library.folder = folder }
++                    if library.notes != found { library.notes = found }
++                    library.watch(folder)
++                    if library.again {
++                        library.again = false
++                        library.rescan()
++                    }
++                }
++            }
++        }
++    }
++
++    // MARK: Disk
++
++    nonisolated private static func scan(home: String) -> (String, [ZenNotes.Note]) {
++        let fm = FileManager.default
++        let config = fm.contents(atPath: ZenNotes.configPath(home: home))
++        let folder = ZenNotes.folder(config: config, home: home)
++        let root = URL(fileURLWithPath: folder, isDirectory: true)
++        var found: [ZenNotes.Note] = []
++        var queue = [root]
++        while let dir = queue.popLast() {
++            guard let names = try? fm.contentsOfDirectory(atPath: dir.path) else { continue }
++            for name in names {
++                let url = dir.appendingPathComponent(name)
++                var isDir: ObjCBool = false
++                guard fm.fileExists(atPath: url.path, isDirectory: &isDir) else { continue }
++                if isDir.boolValue {
++                    if ZenNotes.walks(into: name) { queue.append(url) }
++                    continue
++                }
++                guard ZenNotes.isNote(name) else { continue }
++                let edited = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
++                // The id and the preview come from the start of the file, as the helper reads them.
++                let text = (try? FileHandle(forReadingFrom: url)).flatMap { handle -> String? in
++                    defer { try? handle.close() }
++                    return (try? handle.read(upToCount: 4096)).map { String(decoding: $0, as: UTF8.self) }
++                } ?? ""
++                let relative = String(url.path.dropFirst(root.path.count + 1))
++                found.append(ZenNotes.note(text: text, relativePath: relative, path: url.path, edited: edited))
++            }
++        }
++        return (folder, found)
++    }
++
++    /// The folder's own changes (a note made, renamed, deleted or saved by replacing its file) bring a new read.
++    private func watch(_ folder: String) {
++        guard folder != watched else { return }
++        watcher?.cancel()
++        watcher = nil
++        watched = folder
++        let fd = open(folder, O_EVTONLY)
++        guard fd >= 0 else { return }
++        let source = DispatchSource.makeFileSystemObjectSource(fileDescriptor: fd, eventMask: [.write, .rename, .delete], queue: .main)
++        source.setEventHandler { MainActor.assumeIsolated { ZenNotesLibrary.shared.rescan() } }
++        source.setCancelHandler { close(fd) }
++        source.resume()
++        watcher = source
++    }
++}
+diff --git a/Sources/Cra/UI/Sidebar/LibraryView.swift b/Sources/Cra/UI/Sidebar/LibraryView.swift
+index d7e52b9..b040e69 100644
+--- a/Sources/Cra/UI/Sidebar/LibraryView.swift
++++ b/Sources/Cra/UI/Sidebar/LibraryView.swift
+@@ -426,6 +426,7 @@ private final class LibraryListView: NSView, NSTextFieldDelegate, NSTableViewDat
+         case header(String)
+         case media([MediaLibrary.File])
+         case easels([EaselEntry])
++        case note(ZenNotes.Note)
+         case boost(Boost)
+         case download(DownloadHistory.Listed)
+         case archived(ArchivedItem)
+@@ -601,6 +602,8 @@ private final class LibraryListView: NSView, NSTextFieldDelegate, NSTableViewDat
+             // An easel made, renamed or deleted, or a capture sent to one (it was only the archive
+             // changing, when a tab closed, that brought a new easel onto the page).
+             _ = EaselFiles.Changes.shared.count
++            // A Zen Notes note made, edited, renamed or deleted.
++            _ = ZenNotesLibrary.shared.notes
+             _ = store.settings.mediaLibraryEnabled
+             _ = store.settings.mediaFolders
+         } onChange: { [weak self] in
+@@ -659,6 +662,16 @@ private final class LibraryListView: NSView, NSTextFieldDelegate, NSTableViewDat
+             // Arc's empty Easels page: "Out of ideas!"
+             empty.show(symbol: "pencil.and.scribble", title: all.isEmpty ? "Out of ideas!" : "No matches",
+                        detail: all.isEmpty ? "Choose File ▸ New Easel to create a new Easel." : nil)
++        case .notes:
++            // Read again each time the page shows or its search changes; the folder's own changes also bring one.
++            ZenNotesLibrary.shared.rescan()
++            let all = ZenNotesLibrary.shared.notes
++            for (label, entries) in Self.grouped(ZenNotes.shown(all, query: query), date: \.edited) {
++                out.append(.header(label))
++                out += entries.map { .note($0) }
++            }
++            empty.show(symbol: "note.text", title: all.isEmpty ? "Nothing here yet!" : "No matches",
++                       detail: all.isEmpty ? "Press ⌘/ on any page to start a note. Notes are kept as Markdown files in \((ZenNotesLibrary.shared.folder as NSString).abbreviatingWithTildeInPath)." : nil)
+         case .boosts:
+             let all = BoostStore.shared.boosts
+             let shown = needle.isEmpty ? all : all.filter { $0.name.lowercased().contains(needle) || $0.host.contains(needle) }
+@@ -997,6 +1010,11 @@ private final class LibraryListView: NSView, NSTextFieldDelegate, NSTableViewDat
+             v.identifier = .init("item")
+             v.showDownload(e, colors: colors)
+             return v
++        case .note(let n):
++            let v = tableView.makeView(withIdentifier: .init("item"), owner: nil) as? LibraryItemCell ?? LibraryItemCell()
++            v.identifier = .init("item")
++            v.showNote(n, colors: colors, open: { [weak self] in self?.openNote(n) })
++            return v
+         case .archived(let e):
+             let v = tableView.makeView(withIdentifier: .init("item"), owner: nil) as? LibraryItemCell ?? LibraryItemCell()
+             v.identifier = .init("item")
+@@ -1009,6 +1027,19 @@ private final class LibraryListView: NSView, NSTextFieldDelegate, NSTableViewDat
+ 
+     func tableView(_ tableView: NSTableView, shouldSelectRow row: Int) -> Bool { false }
+ 
++    /// Library ▸ Notes: the note's tab if one shows it, else a new tab on the extension's page for it; the Library leaves.
++    private func openNote(_ n: ZenNotes.Note) {
++        let windowID = (window?.windowController as? MainWindowController)?.windowID
++        let showing = store.allTabs().first { item in item.tab.flatMap { ZenNotes.noteID(inURL: $0.url) } == n.id }
++        if let open = showing {
++            store.selectTab(open.id, window: windowID)
++        } else {
++            _ = store.createTab(url: ZenNotes.url(for: n.id), title: n.title, select: true, window: windowID)
++        }
++        CraLog.note("zen note opens from the Library")
++        actions.closeLibrary()
++    }
++
+     /// Library ▸ Easels ▸ Delete: asked first (its drawing and pictures go), its tabs close.
+     private func deleteEasel(_ e: EaselEntry) {
+         guard let window = window ?? AppDialog.parentWindow else { return }
+@@ -1044,6 +1075,15 @@ extension LibraryListView: NSMenuDelegate {
+         guard rows.indices.contains(row) else { return }
+         switch rows[row] {
+         case .header, .media, .easels: break
++        case .note(let n):
++            MenuItems.add(menu, "Open") { [weak self] in self?.openNote(n) }
++            MenuItems.add(menu, "Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: n.path)]) }
++            MenuItems.add(menu, "Open in Default App") { NSWorkspace.shared.open(URL(fileURLWithPath: n.path)) }
++            MenuItems.add(menu, "Copy as Markdown") {
++                guard let text = try? String(contentsOfFile: n.path, encoding: .utf8) else { return }
++                NSPasteboard.general.clearContents()
++                NSPasteboard.general.setString(text, forType: .string)
++            }
+         case .boost(let b) where BuiltInBoosts.isBuiltIn(b.id):
+             // Cra's own Boosts (BuiltInBoosts) keep their name and stay: turning one off is all there is.
+             MenuItems.add(menu, b.enabled ? "Turn Off" : "Turn On") {
+@@ -1220,6 +1260,7 @@ private final class LibraryItemCell: NSView, NSDraggingSource {
+         tile.layer?.backgroundColor = ink.withAlphaComponent(0.04).cgColor
+         icon.isHidden = image == nil
+         icon.image = image
++        icon.contentTintColor = nil
+         title.stringValue = e.item.displayTitle
+         title.lineBreakMode = .byTruncatingTail
+         detail.stringValue = SuggestionEngine.humanURL(e.item.tab?.url ?? "")
+@@ -1229,6 +1270,31 @@ private final class LibraryItemCell: NSView, NSDraggingSource {
+         apply(ink: ink)
+     }
+ 
++    /// A Zen Notes note on Library ▸ Notes: a note glyph, its title and the start of its text; a click opens it.
++    func showNote(_ n: ZenNotes.Note, colors: SidebarColors, open: @escaping () -> Void) {
++        self.colors = colors
++        download = nil
++        listed = nil
++        isDownloadRow = false
++        progressBadge.isHidden = true
++        restore = open
++        remove = nil
++        let ink: NSColor = colors.isDark ? .white : .black
++        tile.layer?.contents = nil
++        tile.layer?.backgroundColor = ink.withAlphaComponent(0.04).cgColor
++        icon.isHidden = false
++        icon.image = NSImage(systemSymbolName: "note.text", accessibilityDescription: "Note")?
++            .withSymbolConfiguration(.init(pointSize: 13, weight: .medium))
++        icon.contentTintColor = ink.withAlphaComponent(0.6)
++        title.stringValue = n.title
++        title.lineBreakMode = .byTruncatingTail
++        let place = n.folder.isEmpty ? "" : n.folder + " · "
++        detail.stringValue = place + (n.preview.isEmpty ? "Empty note" : n.preview)
++        detail.lineBreakMode = .byTruncatingTail
++        tip?.text = ""
++        apply(ink: ink)
++    }
++
+     /// A download on Library ▸ Downloads: a finished file (thumbnail, name, kind and site) or one still
+     /// running, failed or cancelled (its type's icon, name, progress or what went wrong; #245).
+     func showDownload(_ listed: DownloadHistory.Listed, colors: SidebarColors) {
