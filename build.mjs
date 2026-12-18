@@ -5,7 +5,7 @@ await esbuild.build({
   outdir: "extension/dist",
   bundle: true,
   format: "iife",
-  target: "firefox115",
+  target: ["firefox115", "chrome116"],
   minify: process.argv.includes("--minify"),
   loader: { ".woff": "file", ".woff2": "file" },
   assetNames: "fonts/[name]",

@@ -72,6 +72,32 @@ If a note tab shows "Is the Zen Notes helper installed?", check that
 `~/Library/Application Support/zen/NativeMessagingHosts/zen_notes.json` exists
 and that its `path` points at a script you can run.
 
+## Install in Cra (or another Chromium browser)
+
+[Cra](https://github.com/VictorKildahl/cra) runs Chrome extensions, so Zen Notes
+works there too, on the same `~/Zen Notes` folder and the same helper.
+
+1. Run the Cra installer. It installs the helper, registers it with Cra, and
+   builds the Chromium version of the extension into `build/cra-extension`:
+
+   ```bash
+   cd helper
+   ./install-cra.sh                               # or ./install-cra.sh "$HOME/Notes/Zen"
+   ```
+
+2. In Cra open **Settings ▸ Extensions** and add the `build/cra-extension`
+   folder (or use `chrome://extensions` ▸ Developer mode ▸ Load unpacked).
+   Restart Cra so it picks up the helper.
+3. Optional: give it shortcuts at `chrome://extensions/shortcuts` (for example
+   `⌘⌥N` for "Create a new note" and `⌘⌥L` for "Open all notes"). `⌘/` works on
+   web pages and notes without setting anything.
+
+The extension's ID is fixed (`icjhpjcidganfgafdlnnmapeapgnaoml`) by the `key` in
+`extension/manifest.chromium.json`, so the helper accepts it wherever the folder
+is loaded from. Per-note colours and the appearance setting live in each
+browser's extension storage, so they don't carry over from Zen; the notes, their
+images and your sharing setup (kept in the helper's `config.json`) do.
+
 ## Notes in Zen's Library (optional)
 
 `zen-mod/` adds a **Notes** tab to Zen's Library (the panel with Downloads,

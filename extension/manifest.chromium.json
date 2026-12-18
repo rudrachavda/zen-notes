@@ -1,0 +1,36 @@
+{
+  "manifest_version": 3,
+  "name": "Zen Notes",
+  "version": "1.0.0",
+  "description": "Arc-style notes that open as tabs and save as markdown files on your disk.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAqgNgNlWlDrSECpWF59VKjDXNLDDl3yti9j7nvl2GIa+pUTOpZHRbIWoXlfjjJ0X8j4FiXNWdAZJqnU0yUE0YZ0ruUWvkt9xXyp0hphKNgiBXRETdJTSUqylsmPBNcmheEtexY0CcVbPa6fAFkxhWqnS+kyNm7GKcF+/oy+bMFDvj6cYMkrxnm4VEFjEvAs/eD3J+ZaID4sKTGvkiXLdamfCsbxfa4TDgnhnvWHdPiEHKQrmeo69ykygk0M8lCOMsZtErAV5NOeUVdHp4KSV8OLjrL6PeH3D4CscRDwvftFr0ELyMppqpYoHnbKjQKuFXL/5mExjaPbHbZMspzlzkYQIDAQAB",
+  "minimum_chrome_version": "116",
+  "icons": {
+    "16": "icons/note-16.png",
+    "32": "icons/note-32.png",
+    "48": "icons/note-48.png",
+    "128": "icons/note-128.png"
+  },
+  "permissions": ["nativeMessaging", "tabs", "contextMenus", "clipboardWrite", "storage", "scripting"],
+  "host_permissions": ["<all_urls>"],
+  "background": { "service_worker": "background.js" },
+  "action": {
+    "default_title": "Zen Notes",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/note-toolbar-16.png",
+      "32": "icons/note-toolbar-32.png"
+    }
+  },
+  "commands": {
+    "new-note": { "description": "Create a new note" },
+    "open-library": { "description": "Open all notes" }
+  },
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "js": ["compat.js", "shortcut.js"],
+      "run_at": "document_start"
+    }
+  ]
+}

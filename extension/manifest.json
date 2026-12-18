@@ -28,6 +28,7 @@
   ],
   "background": {
     "scripts": [
+      "compat.js",
       "background.js"
     ],
     "persistent": true
@@ -69,6 +70,7 @@
         "<all_urls>"
       ],
       "js": [
+        "compat.js",
         "shortcut.js"
       ],
       "run_at": "document_start"

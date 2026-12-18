@@ -1,6 +1,11 @@
 // Keeps one connection to the local helper and relays requests from note tabs
 // and the popup. File changes reported by the helper are broadcast to every
 // extension page so open notes can reload.
+//
+// Runs as Firefox's background page and as Chromium's (Cra's) service worker.
+
+if (typeof importScripts === "function") importScripts("compat.js");
+const CHROMIUM = !!globalThis.__zenNotesChromium;
 
 const HOST = "zen_notes";
 const NOTE_PAGE = browser.runtime.getURL("note.html");
@@ -102,18 +107,18 @@ async function loadPreview(url) {
     setTimeout(() => controller.abort(), 8000);
     const res = await fetch(url, { signal: controller.signal, credentials: "omit" });
     if (!(res.headers.get("content-type") || "").includes("html")) throw new Error("Not a web page");
-    const doc = new DOMParser().parseFromString(await res.text(), "text/html");
+    const doc = parseHead(await res.text());
     const meta = (...names) => {
       for (const name of names) {
-        const el = doc.querySelector(`meta[property="${name}"], meta[name="${name}"]`);
-        if (el?.content) return el.content.trim();
+        const value = doc.meta(name);
+        if (value) return value.trim();
       }
       return "";
     };
     const abs = (href) => { try { return href ? new URL(href, res.url).href : ""; } catch { return ""; } };
-    const icon = doc.querySelector('link[rel~="icon"]')?.getAttribute("href");
+    const icon = doc.icon();
     preview = {
-      title: meta("og:title", "twitter:title") || doc.title.trim() || new URL(url).hostname,
+      title: meta("og:title", "twitter:title") || doc.title() || new URL(url).hostname,
       description: meta("og:description", "twitter:description", "description").slice(0, 300),
       image: abs(meta("og:image", "twitter:image")),
       icon: abs(icon) || new URL("/favicon.ico", res.url).href,
@@ -123,6 +128,42 @@ async function loadPreview(url) {
   preview.at = Date.now();
   await browser.storage.local.set({ [key]: preview });
   return preview;
+}
+
+// The <head> bits a preview needs. A service worker has no DOMParser, so
+// Chromium reads the tags with patterns instead.
+function parseHead(html) {
+  if (typeof DOMParser === "function") {
+    const doc = new DOMParser().parseFromString(html, "text/html");
+    return {
+      meta: (name) => doc.querySelector(`meta[property="${name}"], meta[name="${name}"]`)?.content || "",
+      title: () => doc.title.trim(),
+      icon: () => doc.querySelector('link[rel~="icon"]')?.getAttribute("href"),
+    };
+  }
+  const head = html.slice(0, 200000);
+  const decode = (s) =>
+    s.replace(/&(#x?[0-9a-f]+|amp|lt|gt|quot|apos|#39);/gi, (m, e) => {
+      const named = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'" }[e.toLowerCase()];
+      if (named) return named;
+      const code = e[1] === "x" || e[1] === "X" ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
+      return Number.isFinite(code) ? String.fromCodePoint(code) : m;
+    });
+  const attrs = (tag) => {
+    const out = {};
+    for (const m of tag.matchAll(/([a-zA-Z:-]+)\s*=\s*("([^"]*)"|'([^']*)'|([^\s>]+))/g)) {
+      out[m[1].toLowerCase()] = decode(m[3] ?? m[4] ?? m[5] ?? "");
+    }
+    return out;
+  };
+  const tags = (name) => [...head.matchAll(new RegExp(`<${name}\\b[^>]*>`, "gi"))].map((m) => attrs(m[0]));
+  const metas = tags("meta");
+  const links = tags("link");
+  return {
+    meta: (name) => metas.find((a) => a.property === name || a.name === name)?.content || "",
+    title: () => decode(head.match(/<title[^>]*>([^<]*)<\/title>/i)?.[1] || "").trim(),
+    icon: () => links.find((a) => (a.rel || "").toLowerCase().split(/\s+/).includes("icon"))?.href,
+  };
 }
 
 browser.runtime.onMessage.addListener((msg) => {
@@ -145,11 +186,13 @@ browser.commands.onCommand.addListener((command) => {
   if (command === "open-library") openLibrary();
 });
 
-browser.menus.create({
-  id: "new-note-from-page",
-  title: "New note about this page",
-  contexts: ["page", "tab"],
-});
+function createMenus() {
+  browser.menus.create({
+    id: "new-note-from-page",
+    title: "New note about this page",
+    contexts: CHROMIUM ? ["page"] : ["page", "tab"],
+  });
+}
 
 browser.menus.onClicked.addListener((info, tab) => {
   if (info.menuItemId === "new-note-from-page") newNote(tab?.url || info.pageUrl);
@@ -157,9 +200,26 @@ browser.menus.onClicked.addListener((info, tab) => {
 
 // Content scripts only load into tabs opened after the extension starts, so
 // after an install or reload ⌘/ would do nothing in tabs that were already open.
-browser.tabs.query({}).then((tabs) => {
-  for (const tab of tabs) {
-    if (!/^(https?|file):/.test(tab.url || "")) continue;
-    browser.tabs.executeScript(tab.id, { file: "shortcut.js" }).catch(() => {});
-  }
-});
+function injectShortcut() {
+  browser.tabs.query({}).then((tabs) => {
+    for (const tab of tabs) {
+      if (!/^(https?|file):/.test(tab.url || "")) continue;
+      const done = CHROMIUM
+        ? browser.scripting.executeScript({ target: { tabId: tab.id }, files: ["compat.js", "shortcut.js"] })
+        : browser.tabs.executeScript(tab.id, { file: "shortcut.js" });
+      done.catch(() => {});
+    }
+  });
+}
+
+// A service worker starts many times a session, but its menus and scripts
+// outlive it, so Chromium sets them up once per install or update.
+if (CHROMIUM) {
+  browser.runtime.onInstalled.addListener(() => {
+    browser.menus.removeAll(() => createMenus());
+    injectShortcut();
+  });
+} else {
+  createMenus();
+  injectShortcut();
+}
